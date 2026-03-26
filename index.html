@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Target Clicker — Static Game</title>
+    <style>
+      :root{--bg:#f7f9fb;--card:#fff;--accent:#0b76ef;--muted:#6b7280}
+      html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+      body{background:var(--bg);color:#111;display:flex;align-items:center;justify-content:center;padding:2rem}
+      .card{background:var(--card);max-width:980px;width:100%;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,.08);overflow:hidden}
+      header{padding:1.25rem 1.5rem;border-bottom:1px solid #eef2f7;display:flex;align-items:center;justify-content:space-between}
+      h1{margin:0;font-size:1.1rem}
+      main{display:flex;gap:1rem;padding:1.5rem;flex-wrap:wrap}
+      .left{flex:1;min-width:320px}
+      .right{width:300px}
+      .game-card{background:#fbfdff;border-radius:8px;padding:12px;border:1px solid #eef3ff}
+      canvas{display:block;background:linear-gradient(180deg,#eaf5ff 0,#ffffff 100%);border-radius:6px;width:100%;height:auto}
+      .controls{margin-top:.75rem;display:flex;gap:.5rem;align-items:center}
+      .btn{padding:.5rem .8rem;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;border:none;cursor:pointer}
+      .muted{color:var(--muted)}
+      footer{padding:1rem 1.5rem;border-top:1px solid #eef2f7;color:var(--muted);font-size:.9rem}
+      ul{padding-left:1rem;margin:.5rem 0}
+      @media (max-width:760px){.right{width:100%}}
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <header>
+        <h1>Target Clicker — simple static game</h1>
+        <div class="muted">Try to click as many targets as possible</div>
+      </header>
+      <main>
+        <section class="left game-card">
+          <canvas id="gameCanvas" width="640" height="420"></canvas>
+          <div class="controls">
+            <button id="startBtn" class="btn">Start</button>
+            <button id="resetBtn" class="btn" style="background:#6b7280">Reset</button>
+            <div class="muted" style="margin-left:auto">Time: <span id="time">30</span>s</div>
+          </div>
+        </section>
+        <aside class="right game-card">
+          <h3>Score</h3>
+          <div style="font-size:2rem;font-weight:700" id="score">0</div>
+          <h4>High Score</h4>
+          <div id="hi">0</div>
+          <hr />
+          <strong>How to play</strong>
+          <ul>
+            <li>Click the moving circular targets</li>
+            <li>Each hit gives +1 point</li>
+            <li>Game lasts for selected time</li>
+          </ul>
+        </aside>
+      </main>
+      <footer>
+        Copyright © <span id="year"></span>
+      </footer>
+    </div>
+
+    <script>
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const startBtn = document.getElementById('startBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const scoreEl = document.getElementById('score');
+      const hiEl = document.getElementById('hi');
+      const timeEl = document.getElementById('time');
+      const yearEl = document.getElementById('year');
+      yearEl.textContent = new Date().getFullYear();
+
+      let targets = [];
+      let score = 0;
+      let timeLeft = 30;
+      let running = false;
+      let spawnInterval = 900; // ms
+      let gameTimer, spawnTimer, frameReq;
+
+      // load high score
+      const HS_KEY = 'target_click_hi';
+      let high = parseInt(localStorage.getItem(HS_KEY) || '0', 10);
+      hiEl.textContent = high;
+
+      function rand(min,max){return Math.random()*(max-min)+min}
+
+      function spawnTarget(){
+        const r = rand(16,36);
+        const x = rand(r, canvas.width - r);
+        const y = rand(r, canvas.height - r);
+        const life = rand(900,1800); // ms
+        const created = Date.now();
+        const color = `hsl(${Math.floor(rand(180,320))} 80% 55%)`;
+        targets.push({x,y,r,life,created,color});
+      }
+
+      function update(dt){
+        const now = Date.now();
+        targets = targets.filter(t => now - t.created < t.life);
+      }
+
+      function draw(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        // draw targets
+        for(const t of targets){
+          const age = Date.now() - t.created;
+          const alpha = 1 - age / t.life;
+          ctx.beginPath();
+          ctx.fillStyle = t.color;
+          ctx.globalAlpha = Math.max(0.3, alpha);
+          ctx.arc(t.x, t.y, t.r, 0, Math.PI*2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
+      function loop(){
+        update();
+        draw();
+        frameReq = requestAnimationFrame(loop);
+      }
+
+      canvas.addEventListener('click', (e)=>{
+        if(!running) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+        for(let i = targets.length-1; i>=0; i--){
+          const t = targets[i];
+          const dx = x - t.x, dy = y - t.y;
+          if(dx*dx + dy*dy <= t.r*t.r){
+            targets.splice(i,1);
+            score += 1;
+            scoreEl.textContent = score;
+            if(score > high){ high = score; hiEl.textContent = high; localStorage.setItem(HS_KEY, high); }
+            break;
+          }
+        }
+      });
+
+      startBtn.addEventListener('click', ()=>{
+        if(running) return;
+        startGame();
+      });
+
+      resetBtn.addEventListener('click', ()=>{
+        stopGame();
+        score = 0; scoreEl.textContent = score; targets = []; timeLeft = 30; timeEl.textContent = timeLeft;
+      });
+
+      function startGame(){
+        running = true; score = 0; scoreEl.textContent = score; timeLeft = 30; timeEl.textContent = timeLeft; targets = [];
+        // spawn loop
+        spawnTimer = setInterval(spawnTarget, spawnInterval);
+        // decrease time
+        gameTimer = setInterval(()=>{
+          timeLeft -= 1; timeEl.textContent = timeLeft;
+          if(timeLeft <= 0) stopGame();
+        }, 1000);
+        loop();
+      }
+
+      function stopGame(){
+        running = false; clearInterval(spawnTimer); clearInterval(gameTimer); cancelAnimationFrame(frameReq);
+        targets = [];
+      }
+
+      // ensure canvas is crisp on high-DPI
+      function resizeCanvas(){
+        const ratio = window.devicePixelRatio || 1;
+        const w = canvas.clientWidth || 640;
+        const h = canvas.clientHeight || 420;
+        canvas.width = Math.floor(w * ratio);
+        canvas.height = Math.floor(h * ratio);
+        ctx.setTransform(ratio,0,0,ratio,0,0);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+    </script>
+  </body>
+</html>
